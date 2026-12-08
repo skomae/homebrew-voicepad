@@ -168,8 +168,24 @@ class Voicepad < Formula
 
   def install
     venv = virtualenv_create(libexec, "python3.13")
-    venv.pip_install resources.reject { |r| r.name == "silero-vad" }
-    venv.pip_install_and_link buildpath/"linux"
+    python = libexec/"bin/python"
+
+    # Homebrew's pip_install wants sdists it can build; every dependency
+    # here is a wheel (sherpa-onnx carries prebuilt onnxruntime and is not
+    # buildable from source), so install the pinned wheels directly, offline.
+    wheels = buildpath/"wheels"
+    resources.each do |r|
+      next if r.name == "silero-vad"
+
+      r.stage { wheels.install Dir["*.whl"] }
+    end
+    system python, "-m", "pip", "install", "--no-deps", "--no-index", "--no-compile",
+           *Dir[wheels/"*.whl"].sort
+
+    # The app itself is pure Python: build it with the hatchling wheel above.
+    system python, "-m", "pip", "install", "--no-deps", "--no-build-isolation",
+           "--no-compile", buildpath/"linux"
+    bin.install_symlink libexec/"bin/voicepad"
 
     # paths.bundled_vad() looks in sys.prefix/share/voicepad, so the VAD is
     # found without a download on first run.
